@@ -1,0 +1,425 @@
+<!doctype html>
+<html lang="cs">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>DS3 E‑Tense – kalkulačka AC nabíjení (PWA)</title>
+<meta name="theme-color" content="#0b0f14">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%2322c55e'/%3E%3Ctext x='32' y='40' font-size='28' text-anchor='middle' fill='white' font-family='Arial'%3ED%3C/text%3E%3C/svg%3E">
+<script>
+// === Manifest vytvořený za běhu (funguje i bez serveru) ===
+const manifest = {
+  name: "DS3 E‑Tense – kalkulačka AC nabíjení",
+  short_name: "DS3 nabíjení",
+  start_url: ".",
+  display: "standalone",
+  background_color: "#0b0f14",
+  theme_color: "#0b0f14",
+  description: "Výpočet času nabíjení dle SOC, proudu a fází. Zobrazuje kWh do baterie i ze sítě.",
+  icons: [
+    { src: "data:image/png;base64,iVBORw0KGgo=", sizes: "192x192", type: "image/png" },
+    { src: "data:image/png;base64,iVBORw0KGgo=", sizes: "512x512", type: "image/png" }
+  ]
+};
+const blob = new Blob([JSON.stringify(manifest)], {type: 'application/manifest+json'});
+const manifestURL = URL.createObjectURL(blob);
+const link = document.createElement('link');
+link.rel = 'manifest';
+link.href = manifestURL;
+document.currentScript.after(link);
+</script>
+<style>
+  :root{ --bg:#0b0f14; --card:#121822; --muted:#94a3b8; --text:#e5e7eb; --accent:#22c55e; --danger:#ef4444; --border:#223045; }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:Inter,system-ui,Segoe UI,Roboto,Arial,sans-serif;background:linear-gradient(180deg,#0b0f14 0%,#0e141d 100%);color:var(--text)}
+  .wrap{max-width:980px;margin:24px auto;padding:16px}
+  h1{font-size:28px;margin:0 0 12px}
+  p.lead{color:var(--muted);margin:0 0 20px}
+  .grid{display:grid;gap:12px}
+  @media (min-width:900px){.grid-cols-2{grid-template-columns:1fr 1fr}}
+  .card{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:16px;box-shadow:0 10px 25px rgba(0,0,0,.25)}
+  label{display:block;font-size:12px;color:var(--muted);margin-bottom:6px}
+  input,select,button{font:inherit}
+  input[type="number"], input[type="datetime-local"], select{width:100%;background:#0f1622;border:1px solid var(--border);color:var(--text);border-radius:12px;padding:10px 12px;outline:none}
+  input[type="number"]:focus, input[type="datetime-local"]:focus{border-color:#3b82f6;box-shadow:0 0 0 3px rgba(59,130,246,.2)}
+  .row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .btn{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--border);background:#0f1622;color:var(--text);padding:10px 14px;border-radius:12px;cursor:pointer;user-select:none}
+  .btn:hover{border-color:#3b82f6}
+  .btn.primary{background:#0f1d12;border-color:#1f3d2a}
+  .btn.primary:hover{border-color:#22c55e}
+  .btnbar{display:flex;flex-wrap:wrap;gap:8px}
+  .seg{display:flex;border:1px solid var(--border);border-radius:12px;overflow:hidden}
+  .seg button{flex:1 1 auto;padding:10px 14px;border:0;background:#0f1622;color:var(--text);cursor:pointer}
+  .seg button.active{background:#12251a;color:#b7f7cf;border-right:1px solid #21492f}
+  .muted{color:#94a3b8}
+  .resgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .res{background:#0f1622;border:1px solid var(--border);border-radius:14px;padding:12px}
+  .res .k{font-size:12px;color:#94a3b8}
+  .res .v{font-size:20px;margin-top:2px}
+  .hr{height:1px;background:var(--border);margin:14px 0}
+  details{border:1px dashed var(--border);border-radius:12px;padding:10px 12px}
+  details[open]{background:#0e1520}
+  summary{cursor:pointer;color:#bcd7ff}
+  .foot{font-size:12px;color:#94a3b8}
+  .tag{display:inline-block;padding:2px 8px;border-radius:999px;border:1px solid var(--border);font-size:12px;color:#cbd5e1}
+  .right{display:flex;gap:8px;justify-content:flex-end}
+  .banner{margin:10px 0;padding:10px 12px;border:1px solid #2a3b58;border-radius:12px;background:#0d1420}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>DS3 E‑Tense – kalkulačka AC nabíjení (PWA)</h1>
+  <p class="lead">Spočítej čas dobití z vybraného SOC na cílový SOC podle proudu, fáze a nastavené účinnosti. Zobrazí se i nabité a odebrané kWh a ztráty.</p>
+  <div class="banner" id="pwaHint" hidden>
+    • Pro plnou instalaci jako aplikace je potřeba stránku otevřít z <b>HTTPS</b> (např. GitHub Pages). Poté použij „Přidat na plochu / Instalovat aplikaci“. Offline funguje přes Service Worker.
+  </div>
+
+  <div class="grid grid-cols-2">
+    <div class="card">
+      <div class="row">
+        <div>
+          <label>Kapacita baterie (kWh, netto)</label>
+          <input id="cap" type="number" step="0.1" min="10" value="46" />
+        </div>
+        <div>
+          <label>Napětí sítě</label>
+          <select id="voltage">
+            <option value="230">230 V (1f)</option>
+            <option value="400" selected>400 V (3f)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="row">
+        <div>
+          <label>Počáteční SOC (%)</label>
+          <input id="socStart" type="number" min="0" max="99" step="1" value="20" />
+        </div>
+        <div>
+          <label>Cílový SOC (%)</label>
+          <input id="socEnd" type="number" min="1" max="100" step="1" value="90" />
+        </div>
+      </div>
+
+      <div style="margin-top:12px">
+        <label>Fáze</label>
+        <div class="seg" role="tablist" aria-label="Volba počtu fází">
+          <button class="active" id="btn1f" onclick="setPhase(1)">1&nbsp;fáze</button>
+          <button id="btn3f" onclick="setPhase(3)">3&nbsp;fáze</button>
+        </div>
+      </div>
+
+      <div style="margin-top:12px">
+        <label>Proud (A)</label>
+        <div class="btnbar">
+          <button class="btn" onclick="setAmps(8)">8 A</button>
+          <button class="btn" onclick="setAmps(10)">10 A</button>
+          <button class="btn" onclick="setAmps(13)">13 A</button>
+          <button class="btn" onclick="setAmps(16)">16 A</button>
+          <span class="tag" id="ampsTag">Vybráno: 8 A</span>
+        </div>
+      </div>
+
+      <div class="row" style="margin-top:12px">
+        <div>
+          <label>Čas zahájení nabíjení</label>
+          <input id="startTime" type="datetime-local" />
+        </div>
+        <div style="display:flex;align-items:flex-end;gap:8px">
+          <button class="btn primary" onclick="compute()">Spočítat</button>
+          <button class="btn" onclick="print()">Tisk / PDF</button>
+          <button class="btn" onclick="copyClipboard()">Kopírovat výsledky</button>
+        </div>
+      </div>
+
+      <div class="hr"></div>
+
+      <details>
+        <summary>Pokročilé: účinnosti podle proudu (uprav dle měření)</summary>
+        <p class="muted">Hodnoty se použijí automaticky podle zvolených fází a proudu. U 3f je limit palubní nabíječky 11 kW.</p>
+        <div class="grid" style="grid-template-columns:repeat(4,minmax(0,1fr));gap:10px">
+          <div>
+            <label>1f 8 A</label>
+            <input id="eff_1_8" type="number" step="0.01" min="0.5" max="0.99" value="0.78" />
+          </div>
+          <div>
+            <label>1f 10 A</label>
+            <input id="eff_1_10" type="number" step="0.01" min="0.5" max="0.99" value="0.82" />
+          </div>
+          <div>
+            <label>1f 13 A</label>
+            <input id="eff_1_13" type="number" step="0.01" min="0.5" max="0.99" value="0.86" />
+          </div>
+          <div>
+            <label>1f 16 A</label>
+            <input id="eff_1_16" type="number" step="0.01" min="0.5" max="0.99" value="0.88" />
+          </div>
+          <div>
+            <label>3f 8 A</label>
+            <input id="eff_3_8" type="number" step="0.01" min="0.5" max="0.99" value="0.86" />
+          </div>
+          <div>
+            <label>3f 10 A</label>
+            <input id="eff_3_10" type="number" step="0.01" min="0.5" max="0.99" value="0.89" />
+          </div>
+          <div>
+            <label>3f 13 A</label>
+            <input id="eff_3_13" type="number" step="0.01" min="0.5" max="0.99" value="0.91" />
+          </div>
+          <div>
+            <label>3f 16 A</label>
+            <input id="eff_3_16" type="number" step="0.01" min="0.5" max="0.99" value="0.92" />
+          </div>
+        </div>
+        <p class="foot">Taper (omezení výkonu podle SOC): 0–80 % = 1.00, 80–90 % = 0.80, 90–97 % = 0.60, 97–100 % = 0.30.</p>
+      </details>
+
+      <p class="foot" style="margin-top:10px">Tip: Pro maximální účinnost nech nabíječku na vyšším proudu a nabíjej typicky do 80–85 % (dlouhé balancování nad 97 % je časově náročné).</p>
+    </div>
+
+    <div class="card">
+      <h2 style="margin:0 0 6px;font-size:20px">Výsledky</h2>
+      <div class="resgrid">
+        <div class="res"><div class="k">Příkon ze sítě</div><div class="v" id="vPgrid">–</div></div>
+        <div class="res"><div class="k">Průměrný výkon do baterie</div><div class="v" id="vPavg">–</div></div>
+        <div class="res"><div class="k">Čas nabíjení</div><div class="v" id="vTime">–</div></div>
+        <div class="res"><div class="k">Dokončeno v</div><div class="v" id="vFinish">–</div></div>
+        <div class="res"><div class="k">Nabito do baterie</div><div class="v" id="vEbat">–</div></div>
+        <div class="res"><div class="k">Odebráno ze sítě</div><div class="v" id="vEgrid">–</div></div>
+        <div class="res"><div class="k">Ztráty</div><div class="v" id="vLoss">–</div></div>
+        <div class="res"><div class="k">Poznámka</div><div class="v" id="vNote">–</div></div>
+      </div>
+      <div class="hr"></div>
+      <div class="foot">Výpočty jsou odhad pro DS 3 E‑Tense. Skutečné hodnoty mohou kolísat podle teploty baterie, firmware a rozvodné sítě.</div>
+    </div>
+  </div>
+
+  <div class="hr"></div>
+  <div class="right">
+    <button class="btn primary" id="installBtn" hidden>Instalovat aplikaci</button>
+  </div>
+</div>
+
+<script>
+  const taps = [
+    {label:"0–80%", lo:0.00, hi:0.80, taper:1.00},
+    {label:"80–90%", lo:0.80, hi:0.90, taper:0.80},
+    {label:"90–97%", lo:0.90, hi:0.97, taper:0.60},
+    {label:"97–100%", lo:0.97, hi:1.00, taper:0.30}
+  ];
+
+  let phase = 1; // 1f default
+  let amps = 8;  // default
+  let deferredPrompt = null; // pro instalaci (PWA)
+
+  updatePhaseUI();
+  updateAmpsTag();
+
+  function setPhase(p){
+    phase = p;
+    document.getElementById('voltage').value = (p===1? '230' : '400');
+    updatePhaseUI();
+    saveState();
+  }
+  function updatePhaseUI(){
+    document.getElementById('btn1f').classList.toggle('active', phase===1);
+    document.getElementById('btn3f').classList.toggle('active', phase===3);
+  }
+  function setAmps(a){ amps = a; updateAmpsTag(); saveState(); }
+  function updateAmpsTag(){
+    document.getElementById('ampsTag').textContent = `Vybráno: ${amps} A`;
+  }
+
+  function clamp(n, min, max){ return Math.max(min, Math.min(max, n)); }
+
+  function readEff(){
+    const key = `eff_${phase}_${amps}`; // e.g. eff_3_16
+    const el = document.getElementById(key);
+    let v = el ? parseFloat(el.value) : 0.9;
+    if (!isFinite(v) || v<=0 || v>=1) v = 0.9;
+    return v; // průměrná elektrická účinnost v daném proudu
+  }
+
+  function gridPower_kW(){
+    const U = phase===1 ? 230 : 400;
+    const I = amps;
+    let P = phase===1 ? (U*I/1000) : (Math.sqrt(3) * U * I / 1000);
+    if (phase===3) P = Math.min(P, 11.0); // limit palubní nabíječky 11 kW
+    return P;
+  }
+
+  function compute(){
+    const cap = parseFloat(document.getElementById('cap').value || '46');
+    let s0 = parseFloat(document.getElementById('socStart').value || '20')/100;
+    let s1 = parseFloat(document.getElementById('socEnd').value || '90')/100;
+    s0 = clamp(s0,0,0.999); s1 = clamp(s1,0.001,1);
+    if (s1 <= s0){ setVal('vNote','Cílový SOC musí být vyšší než počáteční.'); return; }
+
+    const eff = readEff();
+    const Pgrid = gridPower_kW();
+
+    let Ebatt_kWh = 0; // energie do baterie
+    let Egrid_kWh = 0; // energie ze sítě
+    let t_sec = 0;     // čas v sekundách
+
+    for (const b of taps){
+      const lo = Math.max(b.lo, s0);
+      const hi = Math.min(b.hi, s1);
+      if (hi <= lo) continue;
+      const frac = hi - lo; // podíl 0..1
+      const E_band = cap * frac; // kWh do baterie v tomto pásmu
+
+      const taper = b.taper;
+      const P_batt = Pgrid * eff * taper; // kW reálně do baterie
+      const P_grid_band = Pgrid; // kW ze sítě
+
+      const hours = E_band / P_batt; // h
+      const E_grid_band = P_grid_band * hours; // kWh ze sítě
+
+      Ebatt_kWh += E_band;
+      Egrid_kWh += E_grid_band;
+      t_sec += hours * 3600;
+    }
+
+    const loss_kWh = Math.max(0, Egrid_kWh - Ebatt_kWh);
+
+    setVal('vPgrid', `${Pgrid.toFixed(2)} kW`);
+    const Pavg = Ebatt_kWh / (t_sec/3600 || 1);
+    setVal('vPavg', isFinite(Pavg) ? `${Pavg.toFixed(2)} kW` : '–');
+    setVal('vTime', fmtDur(t_sec));
+
+    const startVal = document.getElementById('startTime').value;
+    if (startVal){
+      const dt = new Date(startVal);
+      if (!isNaN(dt.getTime())){
+        const finish = new Date(dt.getTime() + t_sec*1000);
+        setVal('vFinish', finish.toLocaleString());
+      } else { setVal('vFinish', '—'); }
+    } else { setVal('vFinish', '—'); }
+
+    setVal('vEbat', `${Ebatt_kWh.toFixed(2)} kWh`);
+    setVal('vEgrid', `${Egrid_kWh.toFixed(2)} kWh`);
+    setVal('vLoss', `${loss_kWh.toFixed(2)} kWh`);
+    const effVal = readEff();
+    const note = effVal < 0.85 && phase===1 ? 'Nižší účinnost jednofázově je očekávatelná.' : (effVal < 0.88 && phase===3 ? 'Zvaž 13–16 A pro lepší účinnost.' : '—');
+    setVal('vNote', note);
+
+    saveState();
+  }
+
+  function setVal(id, v){ document.getElementById(id).textContent = v; }
+  function fmtDur(sec){ if (!isFinite(sec)||sec<=0) return '0 min'; const h=Math.floor(sec/3600); const m=Math.round((sec-h*3600)/60); return h<=0?`${m} min`:`${h} h ${m} min`; }
+  function copyClipboard(){
+    const items = [
+      ['Příkon ze sítě', getText('vPgrid')],
+      ['Průměrný výkon do baterie', getText('vPavg')],
+      ['Čas nabíjení', getText('vTime')],
+      ['Dokončeno v', getText('vFinish')],
+      ['Nabito do baterie', getText('vEbat')],
+      ['Odebráno ze sítě', getText('vEgrid')],
+      ['Ztráty', getText('vLoss')]
+    ];
+    const s = items.map(([k,v])=>`${k}: ${v}`).join('\\n');
+    navigator.clipboard?.writeText(s).then(()=>alert('Výsledky zkopírovány do schránky.')).catch(()=>alert('Kopírování se nezdařilo – prohlížeč to nepovolil.'));
+  }
+  function getText(id){ return document.getElementById(id).textContent || '—'; }
+
+  // --- LocalStorage: uložení a obnova stavu ---
+  function saveState(){
+    const state = {
+      cap: document.getElementById('cap').value,
+      voltage: document.getElementById('voltage').value,
+      socStart: document.getElementById('socStart').value,
+      socEnd: document.getElementById('socEnd').value,
+      startTime: document.getElementById('startTime').value,
+      phase, amps,
+      eff: {
+        '1_8': document.getElementById('eff_1_8').value,
+        '1_10': document.getElementById('eff_1_10').value,
+        '1_13': document.getElementById('eff_1_13').value,
+        '1_16': document.getElementById('eff_1_16').value,
+        '3_8': document.getElementById('eff_3_8').value,
+        '3_10': document.getElementById('eff_3_10').value,
+        '3_13': document.getElementById('eff_3_13').value,
+        '3_16': document.getElementById('eff_3_16').value,
+      }
+    };
+    try{ localStorage.setItem('ds3_etense_state_v1', JSON.stringify(state)); }catch(e){}
+  }
+  function loadState(){
+    try{
+      const raw = localStorage.getItem('ds3_etense_state_v1');
+      if(!raw) return;
+      const s = JSON.parse(raw);
+      if(s.cap) document.getElementById('cap').value = s.cap;
+      if(s.voltage) document.getElementById('voltage').value = s.voltage;
+      if(s.socStart) document.getElementById('socStart').value = s.socStart;
+      if(s.socEnd) document.getElementById('socEnd').value = s.socEnd;
+      if(s.startTime) document.getElementById('startTime').value = s.startTime;
+      if(typeof s.phase==='number') setPhase(s.phase);
+      if(typeof s.amps==='number') { amps = s.amps; updateAmpsTag(); }
+      if(s.eff){
+        for(const k of ['1_8','1_10','1_13','1_16','3_8','3_10','3_13','3_16']){
+          const el = document.getElementById('eff_'+k);
+          if (el && s.eff[k]) el.value = s.eff[k];
+        }
+      }
+    }catch(e){}
+  }
+
+  // Posluchače pro ukládání
+  function bindPersist(){
+    ['cap','voltage','socStart','socEnd','startTime','eff_1_8','eff_1_10','eff_1_13','eff_1_16','eff_3_8','eff_3_10','eff_3_13','eff_3_16']
+      .forEach(id=>{ const el=document.getElementById(id); if(el) el.addEventListener('input', saveState);});
+  }
+
+  // Inicializace: čas startu ~ teď (zaokrouhleno na 5 min) + PWA + SW + obnova stavu
+  (function init(){
+    const now = new Date(); now.setSeconds(0,0); const min5=Math.ceil(now.getMinutes()/5)*5; now.setMinutes(min5);
+    const pad=n=>String(n).padStart(2,'0'); const loc=new Date(now.getTime()-now.getTimezoneOffset()*60000);
+    document.getElementById('startTime').value = `${loc.getFullYear()}-${pad(loc.getMonth()+1)}-${pad(loc.getDate())}T${pad(loc.getHours())}:${pad(loc.getMinutes())}`;
+
+    // Obnova stavu ze Storage (přepíše defaulty, pokud existují)
+    loadState();
+    bindPersist();
+
+    // PWA hint
+    const secure = location.protocol === 'https:' || location.hostname === 'localhost';
+    const hint = document.getElementById('pwaHint');
+    if (hint) hint.hidden = !secure;
+
+    // Registrace Service Workeru
+    if ('serviceWorker' in navigator && secure){
+      const swCode = [
+        "const CACHE='ds3-etense-v2';",
+        "self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll([self.location.href])))})",
+        "self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k!==CACHE).map(k=>caches.delete(k)))))});",
+        "self.addEventListener('fetch',e=>{e.respondWith(caches.match(e.request).then(r=>r||fetch(e.request).then(resp=>{const cp=resp.clone();caches.open(CACHE).then(c=>{if(e.request.method==='GET'&&resp.status===200&&(new URL(e.request.url).origin===location.origin))c.put(e.request,cp);});return resp;}).catch(()=>caches.match(self.location.href))))});"
+      ].join("");
+      const swBlob = new Blob([swCode], {type:'text/javascript'});
+      const swURL = URL.createObjectURL(swBlob);
+      navigator.serviceWorker.register(swURL, {scope: './'}).catch(console.error);
+    }
+
+    // PWA instalace – tlačítko
+    window.addEventListener('beforeinstallprompt', (e)=>{
+      e.preventDefault();
+      deferredPrompt = e;
+      const btn = document.getElementById('installBtn');
+      if(btn) btn.hidden = false;
+    });
+    const btn = document.getElementById('installBtn');
+    if(btn){
+      btn.addEventListener('click', async ()=>{
+        if(!deferredPrompt) return;
+        deferredPrompt.prompt();
+        const { outcome } = await deferredPrompt.userChoice;
+        deferredPrompt = null;
+        btn.hidden = true;
+        alert(outcome === 'accepted' ? 'Aplikace byla přidána.' : 'Instalace zrušena.');
+      });
+    }
+  })();
+</script>
+</body>
+</html>
